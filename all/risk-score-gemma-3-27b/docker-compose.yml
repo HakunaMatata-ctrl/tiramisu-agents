@@ -1,0 +1,28 @@
+# Deployment compose file (Mac Studio). Services (RabbitMQ, PostgreSQL,
+# Elasticsearch, vLLM) run elsewhere; their endpoints come from .env.
+services:
+  risk-worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+
+    image: risk-score-gemma-3-27b:1.0.0
+    container_name: risk-score-gemma-3-27b
+
+    env_file:
+      - .env
+
+    environment:
+      VLLM_BASE_URL: http://host.docker.internal:8007/v1
+      LOG_FILE: /app/logs/risk_processing.log
+
+    volumes:
+      - risk-logs:/app/logs
+
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+    restart: unless-stopped
+
+volumes:
+  risk-logs:

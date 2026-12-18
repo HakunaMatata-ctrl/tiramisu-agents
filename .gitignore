@@ -1,0 +1,42 @@
+# Agents not ready for publishing
+
+# Environment and credentials
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+secrets/
+credentials.json
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Logs and temporary files
+*.log
+logs/
+tmp/
+temp/
+uploads/
+outputs/
+downloads/
+
+# Model weights
+models/
+*.safetensors
+*.gguf
+*.pt
+*.pth
+
+# System and IDE
+.DS_Store
+.vscode/
+.idea/
+
+# Local diagnostic scripts
+check_db.py
+check_es.py

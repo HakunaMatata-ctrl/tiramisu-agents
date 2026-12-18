@@ -1,0 +1,20 @@
+# Deployment compose file (Mac Studio). Services (RabbitMQ, PostgreSQL,
+# Elasticsearch, vLLM) run elsewhere; their endpoints come from .env.
+services:
+  summary-worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: summary-gemma-3-27b:1.0.0
+    container_name: summary-gemma-3-27b
+    env_file:
+      - .env
+    environment:
+      VLLM_BASE_URL: http://host.docker.internal:8007/v1
+      LOG_FILE: ${LOG_FILE:-logs/summary_worker.log}
+    volumes:
+      - ./logs:/app/logs
+    extra_hosts:
+      # Lets VLLM_BASE_URL=http://host.docker.internal:8001/v1 reach vLLM on the host.
+      - "host.docker.internal:host-gateway"
+    restart: unless-stopped

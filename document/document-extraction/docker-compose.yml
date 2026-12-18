@@ -1,0 +1,9 @@
+services:
+  document-worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: document-worker:2.0
+    env_file:
+      - .env
+    restart: unless-stopped

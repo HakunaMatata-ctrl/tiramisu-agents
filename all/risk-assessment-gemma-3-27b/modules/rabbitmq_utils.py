@@ -5,7 +5,7 @@ One message at a time (prefetch 1), manual acknowledgement. The message
 handler returns one of the outcomes below and this module performs the
 matching broker operation, so acknowledgement logic lives in one place.
 
-A summary can take many minutes of model time. pika's BlockingConnection only
+A risk assessment can take many minutes of model time. pika's BlockingConnection only
 sends heartbeats while it is given control, so the handler runs in a helper
 thread and this thread keeps servicing the connection meanwhile. Without that
 the broker would close the connection during a long job and redeliver it.
@@ -14,7 +14,6 @@ the broker would close the connection during a long job and redeliver it.
 import json
 import logging
 import threading
-import time
 from typing import Any, Callable, Dict, Optional, Tuple
 
 import pika
@@ -27,30 +26,85 @@ REJECT = "reject"    # message or job is wrong (FAILED written or no job row): d
 REQUEUE = "requeue"  # PostgreSQL unavailable: give the message back after a pause
 
 
-def connect_with_retry(config: Dict[str, Any]) -> Tuple[pika.BlockingConnection, Any]:
-    """Connect, declare the durable queue and set prefetch 1, retrying on failure."""
-    attempts = max(1, int(config["retry_attempts"]))
+def connect_with_retry(
+    config: Dict[str, Any],
+    stop_event: threading.Event,
+) -> Optional[Tuple[pika.BlockingConnection, Any]]:
+    """Keep reconnecting until connected or shutdown is requested."""
+
     parameters = pika.ConnectionParameters(
-        host=config["host"], port=config["port"], virtual_host=config["virtual_host"],
-        credentials=pika.PlainCredentials(config["username"], config["password"]),
-        heartbeat=60, blocked_connection_timeout=300, socket_timeout=10.0,
+        host=config["host"],
+        port=config["port"],
+        virtual_host=config["virtual_host"],
+        credentials=pika.PlainCredentials(
+            config["username"],
+            config["password"],
+        ),
+        heartbeat=60,
+        blocked_connection_timeout=300,
+        socket_timeout=10.0,
     )
-    last_error: Optional[Exception] = None
-    for attempt in range(1, attempts + 1):
+
+    attempt = 0
+    delay = min(max(1.0, float(config["retry_delay"])), 30.0)
+
+    while not stop_event.is_set():
+        attempt += 1
+        connection = None
+        connected = False
+
         try:
-            logger.info("Connecting to RabbitMQ at %s:%s (attempt %d/%d)", config["host"], config["port"], attempt, attempts)
+            logger.info(
+                "Connecting to RabbitMQ at %s:%s (attempt %d)",
+                config["host"],
+                config["port"],
+                attempt,
+            )
+
             connection = pika.BlockingConnection(parameters)
             channel = connection.channel()
-            channel.queue_declare(queue=config["queue"], durable=True)
+            channel.queue_declare(
+                queue=config["queue"],
+                durable=True,
+            )
             channel.basic_qos(prefetch_count=1)
-            logger.info("Connected to RabbitMQ; consuming queue %r", config["queue"])
+
+            logger.info(
+                "Connected to RabbitMQ; consuming queue %r",
+                config["queue"],
+            )
+
+            connected = True
             return connection, channel
+
+        except (
+            pika.exceptions.ProbableAuthenticationError,
+            pika.exceptions.ProbableAccessDeniedError,
+            pika.exceptions.ChannelClosedByBroker,
+        ):
+            raise
+
         except (pika.exceptions.AMQPError, OSError) as exc:
-            last_error = exc
-            logger.warning("RabbitMQ connection failed: %s", exc)
-            if attempt < attempts:
-                time.sleep(config["retry_delay"])
-    raise RuntimeError(f"Cannot connect to RabbitMQ after {attempts} attempts: {last_error}")
+            logger.warning(
+                "RabbitMQ connection failed: %r. Retrying in %.1f seconds",
+                exc,
+                delay,
+            )
+
+        finally:
+            if connection is not None and not connected:
+                try:
+                    if connection.is_open:
+                        connection.close()
+                except Exception:
+                    pass
+
+        if stop_event.wait(delay):
+            break
+
+        delay = min(delay * 2, 30.0)
+
+    return None
 
 
 def run_with_heartbeats(connection, handler: Callable[[bytes], str], body: bytes) -> str:
@@ -64,7 +118,7 @@ def run_with_heartbeats(connection, handler: Callable[[bytes], str], body: bytes
             logger.error("Message handler crashed: %s", exc, exc_info=True)
             result["outcome"] = REJECT
 
-    worker = threading.Thread(target=target, name="summary-job", daemon=True)
+    worker = threading.Thread(target=target, name="risk-assessment-job", daemon=True)
     worker.start()
     try:
         while worker.is_alive():
@@ -80,9 +134,14 @@ def run_with_heartbeats(connection, handler: Callable[[bytes], str], body: bytes
 def consume_messages(config: Dict[str, Any], handler: Callable[[bytes], str], stop_event: threading.Event) -> None:
     """Consume until stop_event is set; reconnect after AMQP errors."""
     while not stop_event.is_set():
-        connection, channel = connect_with_retry(config)
+        connected = connect_with_retry(config, stop_event)
+
+        if connected is None:
+            break
+
+        connection, channel = connected
         try:
-            logger.info("Waiting for summary messages on %r. Press CTRL+C to stop.", config["queue"])
+            logger.info("Waiting for risk assessment messages on %r. Press CTRL+C to stop.", config["queue"])
             for method, _properties, body in channel.consume(queue=config["queue"], auto_ack=False, inactivity_timeout=1.0):
                 if stop_event.is_set():
                     break
@@ -98,12 +157,18 @@ def consume_messages(config: Dict[str, Any], handler: Callable[[bytes], str], st
                     channel.basic_nack(delivery_tag=method.delivery_tag, requeue=True)
                 else:
                     channel.basic_nack(delivery_tag=method.delivery_tag, requeue=False)
-        except pika.exceptions.AMQPError as exc:
+        except (
+            pika.exceptions.ProbableAuthenticationError,
+            pika.exceptions.ProbableAccessDeniedError,
+            pika.exceptions.ChannelClosedByBroker,
+        ):
+            raise
+        except (pika.exceptions.AMQPError, OSError) as exc:
             if stop_event.is_set():
                 break
             logger.error("AMQP error while consuming: %s. Unacknowledged messages will be redelivered; reconnecting in %.1fs",
                          exc, config["retry_delay"])
-            time.sleep(config["retry_delay"])
+            stop_event.wait(config["retry_delay"])
         finally:
             for closer in (channel.cancel, connection.close):
                 try:

@@ -5,7 +5,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    image: summary-gemma-3-27b:1.0.0
+    image: agents/summary-gemma-3-27b:amd64
     container_name: summary-gemma-3-27b
     env_file:
       - .env

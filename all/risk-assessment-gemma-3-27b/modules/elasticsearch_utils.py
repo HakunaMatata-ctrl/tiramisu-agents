@@ -35,6 +35,9 @@ RESULT_INDEX_MAPPING: Dict[str, Any] = {
                 "type": "object",
                 "dynamic": "strict",
                 "properties": {
+                    "band": {"type": "keyword"},
+                    "text_ar": {"type": "text"},
+                    "text_en": {"type": "text"},
                     "text": {"type": "text"},
                     "page": {"type": "integer"},
                     "confidence_score": {"type": "byte"},
@@ -188,10 +191,40 @@ def result_document_id(processing_job_id: str) -> str:
     return hashlib.sha256(f"{processing_job_id}:risk-assessment:0".encode("utf-8")).hexdigest()
 
 
-def index_result_document(client: Elasticsearch, index: str, doc_id: str, document: Dict[str, Any]) -> None:
-    """Write the risk assessment result; raise RuntimeError unless Elasticsearch reports created/updated."""
-    response = client.index(index=index, id=doc_id, document=document)
+def index_result_document(
+    client: Elasticsearch,
+    index: str,
+    doc_id: str,
+    document: Dict[str, Any]
+) -> None:
+    """Write a validated risk assessment result."""
+
+    result = document.get("result")
+
+    if not isinstance(result, dict):
+        raise ValueError("Missing risk assessment result")
+
+    if set(result) != {"band", "text_ar", "text_en"}:
+        raise ValueError(
+            "Risk assessment result must contain exactly "
+            "band, text_ar and text_en"
+        )
+
+    response = client.index(
+        index=index,
+        id=doc_id,
+        document=document
+    )
+
     outcome = response.get("result")
+
     if outcome not in ("created", "updated"):
-        raise RuntimeError(f"Unexpected Elasticsearch result {outcome!r} for document {doc_id}")
-    logger.info("Indexed risk assessment document %s into %r (%s)", doc_id, index, outcome)
+        raise RuntimeError(
+            f"Unexpected Elasticsearch result {outcome!r} "
+            f"for document {doc_id}"
+        )
+
+    logger.info(
+        "Indexed risk assessment document %s into %r (%s)",
+        doc_id, index, outcome
+    )

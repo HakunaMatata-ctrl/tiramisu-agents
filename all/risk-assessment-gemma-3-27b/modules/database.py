@@ -119,10 +119,13 @@ def get_ai_processing_job(
                     j."agentId",
                     j."queueName",
                     j."taskTypeId",
-                    f."workspaceId"
+                    f."workspaceId",
+                    t.code AS "taskCode"
                 FROM "AiProcessingJob" j
                 JOIN "FileUpload" f
                     ON f.id = j."fileId"
+                LEFT JOIN "TaskType" t
+                    ON t.id = j."taskTypeId"
                 WHERE j.id = %s
                 ''',
                 (job_id,),

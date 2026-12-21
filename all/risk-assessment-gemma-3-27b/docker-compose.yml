@@ -1,0 +1,16 @@
+# Deployment compose file (Mac Studio). Services (RabbitMQ, PostgreSQL,
+# Elasticsearch, vLLM) run elsewhere; their endpoints come from .env.
+services:
+  risk-assessment-worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: agents/risk-assessment-gemma-3-27b:amd64
+    container_name: risk-assessment-gemma-3-27b
+    env_file:
+      - .env
+    environment:
+      RISK_PROMPT_PATH: /app/risk_prompt.txt
+    volumes:
+      - ./risk_prompt.txt:/app/risk_prompt.txt:ro
+    restart: unless-stopped

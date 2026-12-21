@@ -90,7 +90,7 @@ LOG_LEVEL = _str("LOG_LEVEL", "INFO").upper()
 LOG_FILE = _str("LOG_FILE")  # empty: console only
 
 # RabbitMQ (queue name = agent name, as required by the Wiki)
-RABBITMQ_QUEUE = _str("RABBITMQ_QUEUE", "risk-score-gemma-3-27b")
+RABBITMQ_QUEUE = _str("RABBITMQ_QUEUE", "risk-assessment-gemma-3-27b")
 RABBIT_RETRY_ATTEMPTS = _number("RABBIT_RETRY_ATTEMPTS")
 RABBIT_RETRY_DELAY_SECONDS = _number("RABBIT_RETRY_DELAY_SECONDS")
 

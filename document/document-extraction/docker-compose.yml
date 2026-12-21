@@ -3,7 +3,8 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    image: document-worker:2.0
+    image: agents/document-extraction:amd64
+    container_name: document-extraction
     env_file:
       - .env
     restart: unless-stopped

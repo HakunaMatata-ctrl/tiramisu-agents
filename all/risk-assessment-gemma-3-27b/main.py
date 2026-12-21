@@ -2,7 +2,7 @@
 """
 Risk Assessment Worker (Gemma 3 27B via MLX)
 
-Consumes the 'risk-score-gemma-3-27b' queue.
+Consumes the 'risk-assessment-gemma-3-27b' queue.
 Reads extracted source content from Elasticsearch,
 performs risk assessment and writes structured results
 following the Wiki standard.
@@ -15,16 +15,12 @@ import signal
 import sys
 import threading
 
-from modules import config, database, elasticsearch_utils
+from modules import config, database, elasticsearch_utils, prompts
 from modules.processing import RiskWorker
 from modules.rabbitmq_utils import consume_messages
 from modules.vllm_client import VllmChatClient
 
 logger = logging.getLogger(__name__)
-
-# Tokens taken by the system and user prompt text around the content (generous estimate).
-PROMPT_TOKENS = 600
-
 
 def main() -> None:
     config.setup_logging()
@@ -47,6 +43,14 @@ def main() -> None:
     )
 
     try:
+        # Validate the external assessment prompt.
+        system_prompt = prompts.build_system_prompt()
+
+        logger.info(
+            "Risk assessment prompt loaded: %d characters",
+            len(system_prompt)
+        )
+
         # Dependency checks: fail fast with a clear message instead of failing every job.
         missing_columns = database.check_job_table(pg_cfg)
         if missing_columns:
@@ -60,7 +64,13 @@ def main() -> None:
         max_model_len = vllm_client.check_model()
         # Context budget: input characters at a conservative 2 characters per token
         # (Arabic and other non-Latin scripts tokenise densely) plus the prompt and the output.
-        needed_tokens = config.MAX_INPUT_CHARS // 2 + PROMPT_TOKENS + vllm_cfg["max_tokens"]
+        prompt_tokens = len(system_prompt) // 2 + 512
+
+        needed_tokens = (
+            config.MAX_INPUT_CHARS // 2
+            + prompt_tokens
+            + vllm_cfg["max_tokens"]
+        )
         if max_model_len is None:
             logger.warning("vLLM did not report max_model_len; confirm that about %d tokens fit the served context", needed_tokens)
         elif needed_tokens > max_model_len:

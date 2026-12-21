@@ -7,3 +7,6 @@ __pycache__/
 !.env.mac-studio.example
 logs/
 dist/
+
+# Private assessment methodology
+risk_prompt.offline.txt

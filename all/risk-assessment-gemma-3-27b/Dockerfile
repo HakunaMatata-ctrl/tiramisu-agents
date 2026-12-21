@@ -1,4 +1,4 @@
-# Risk Assessment Worker (Gemma 3 27B via MLX/vLLM)
+# Risk Assessment Agent (Gemma 3 27B)
 
 FROM python:3.12-slim
 
@@ -12,10 +12,10 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY main.py .
 COPY modules/ ./modules/
+COPY risk_prompt.txt /app/risk_prompt.txt
 
-RUN mkdir -p /app/logs && \
-    useradd --create-home --uid 10001 worker && \
-    chown -R worker:worker /app
+RUN useradd --create-home --uid 10001 worker \
+    && chown -R worker:worker /app
 
 USER worker
 

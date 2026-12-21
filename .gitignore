@@ -40,3 +40,6 @@ models/
 # Local diagnostic scripts
 check_db.py
 check_es.py
+
+# Private assessment prompts
+risk_prompt.offline.txt

@@ -3,10 +3,16 @@ __pycache__/
 *.pyc
 *.log
 .DS_Store
-.env
-!.env.mac-studio.example
 logs/
 dist/
+*.tar
+*.tar.gz
+
+# Environment configuration
+.env
+.env.*
+!.env.example
+!.env.mac-studio.example
 
 # Private assessment methodology
 risk_prompt.offline.txt

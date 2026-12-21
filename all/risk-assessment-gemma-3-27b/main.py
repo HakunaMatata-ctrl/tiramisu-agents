@@ -54,8 +54,10 @@ def main() -> None:
         # Dependency checks: fail fast with a clear message instead of failing every job.
         missing_columns = database.check_job_table(pg_cfg)
         if missing_columns:
-            raise RuntimeError(f"AiProcessingJob lacks column(s) {', '.join(missing_columns)}; "
-                               "apply the application's 2026-11-25 language migrations first")
+            raise RuntimeError(
+                f"AiProcessingJob lacks required column(s): "
+                f"{', '.join(missing_columns)}"
+            )
         es_client = elasticsearch_utils.get_elasticsearch_client(es_cfg)
         elasticsearch_utils.ensure_result_index(es_client, es_cfg["index"], es_cfg["create_index"])
         if es_cfg["source_index"] != es_cfg["index"] and not es_client.indices.exists(index=es_cfg["source_index"]):

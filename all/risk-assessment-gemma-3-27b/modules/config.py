@@ -59,8 +59,8 @@ NUMERIC_SETTINGS = {
     "RABBIT_RETRY_ATTEMPTS": (30, 1),
     "RABBIT_RETRY_DELAY_SECONDS": (2.0, 0.0),
     "VLLM_TIMEOUT": (300, 1),
-    "TEMPERATURE": (0.1, 0.0),
-    "MAX_OUTPUT_TOKENS": (1024, 1),
+    "TEMPERATURE": (0.0, 0.0),
+    "MAX_OUTPUT_TOKENS": (4096, 1),
     "MAX_INPUT_CHARS": (24000, 1),
 }
 
@@ -94,7 +94,7 @@ RABBITMQ_QUEUE = _str("RABBITMQ_QUEUE", "risk-assessment-gemma-3-27b")
 RABBIT_RETRY_ATTEMPTS = _number("RABBIT_RETRY_ATTEMPTS")
 RABBIT_RETRY_DELAY_SECONDS = _number("RABBIT_RETRY_DELAY_SECONDS")
 
-# Elasticsearch: the result index receives the summaries; the source index is
+# Elasticsearch: the result index receives the risk assessments; the source index is
 # where the ASR / OCR / text-extraction workers wrote their standard documents.
 ELASTICSEARCH_INDEX = _str("ELASTICSEARCH_INDEX")
 ELASTICSEARCH_SOURCE_INDEX = _str("ELASTICSEARCH_SOURCE_INDEX") or ELASTICSEARCH_INDEX
@@ -103,7 +103,7 @@ ELASTICSEARCH_SOURCE_INDEX = _str("ELASTICSEARCH_SOURCE_INDEX") or ELASTICSEARCH
 TEMPERATURE = _number("TEMPERATURE")
 MAX_OUTPUT_TOKENS = _number("MAX_OUTPUT_TOKENS")
 
-# Source text longer than this (characters) is summarised in parts, then combined.
+# Long source content is analyzed in parts before the final assessment.
 MAX_INPUT_CHARS = _number("MAX_INPUT_CHARS")
 
 def get_rabbitmq_config() -> Dict[str, Any]:

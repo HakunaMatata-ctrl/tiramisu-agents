@@ -1,16 +1,31 @@
 # Deployment compose file (Mac Studio). Services (RabbitMQ, PostgreSQL,
 # Elasticsearch, vLLM) run elsewhere; their endpoints come from .env.
+
+# Risk Assessment Agent
 services:
   risk-assessment-worker:
     build:
       context: .
       dockerfile: Dockerfile
     image: agents/risk-assessment-gemma-3-27b:amd64
+    platform: linux/amd64
     container_name: risk-assessment-gemma-3-27b
+
     env_file:
       - .env
+
     environment:
       RISK_PROMPT_PATH: /app/risk_prompt.txt
+      LOG_FILE: ""
+
     volumes:
       - ./risk_prompt.txt:/app/risk_prompt.txt:ro
+
     restart: unless-stopped
+    stop_grace_period: 30m
+
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "3"

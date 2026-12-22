@@ -118,10 +118,10 @@ def validate_message(message: Dict[str, Any]) -> None:
             continue
         if not isinstance(value, str) or not value.strip():
             raise ValueError(f"Message field {field!r} must be a non-empty string")
-    if message["task_type"] != "risk-score":
+    if message["task_type"] not in ("risk-score", "risk_score"):
         raise ValueError(
-            f"Risk Assessment worker requires task_type "
-            f"'risk-score', got {message['task_type']!r}"
+            "Risk Assessment worker requires task_type "
+            f"'risk-score' or 'risk_score', got {message['task_type']!r}"
         )
     if message["file_type"] not in SUPPORTED_FILE_TYPES:
         raise ValueError(f"Unsupported file_type {message['file_type']!r}; expected one of {', '.join(SUPPORTED_FILE_TYPES)}")

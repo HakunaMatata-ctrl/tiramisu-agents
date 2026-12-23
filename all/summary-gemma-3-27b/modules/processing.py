@@ -201,7 +201,11 @@ class SummaryWorker:
             if job is None:
                 logger.error("No AiProcessingJob row for job %s; rejecting the message", job_id)
                 return REJECT
-            if job["fileId"] != message["file_id"] or job["parentJobId"] != message["source_processing_job_id"]:
+            if (
+                job["fileId"] != message["file_id"]
+                or job["workspaceId"] != message["workspace_id"]
+                or job["parentJobId"] != message["source_processing_job_id"]
+            ):
                 logger.error("Job %s does not match the message (fileId %r vs %r, parentJobId %r vs %r); rejecting without changes",
                              job_id, job["fileId"], message["file_id"], job["parentJobId"], message["source_processing_job_id"])
                 return REJECT
@@ -249,28 +253,146 @@ class SummaryWorker:
         return REQUEUE
 
     # ------------------------------------------------------------------ pipeline
+    def get_image_content(
+        self,
+        message: Dict[str, Any]
+    ) -> Tuple[str, Optional[str]]:
+
+        sources = database.get_image_source_jobs(
+            self.pg_config,
+            message["workspace_id"],
+            message["file_id"]
+        )
+
+        if not sources:
+            raise RuntimeError("No image source jobs found")
+
+        sections = []
+        detected_language = None
+
+        for source in sources:
+
+            if source["status"] != "COMPLETED":
+                raise RuntimeError(
+                    f"Image source {source['id']} "
+                    "is not COMPLETED"
+                )
+
+            if source["isEmpty"] is True:
+                continue
+
+            documents = elasticsearch_utils.fetch_source_documents(
+                self.es_client,
+                self.source_index,
+                message["workspace_id"],
+                message["file_id"],
+                source["id"]
+            )
+
+            is_ocr = source["taskCode"] == "ocr"
+
+            allowed_types = (
+                ("ocr",)
+                if is_ocr
+                else ("captioning", "image_captioning")
+            )
+
+            if any(
+                doc.get("task_type") not in allowed_types
+                for doc in documents
+            ):
+                raise RuntimeError(
+                    "Unexpected image source task type"
+                )
+
+            text, language = format_source_text(documents)
+
+            if not text.strip():
+                raise RuntimeError(
+                    f"No content found for source {source['id']}"
+                )
+
+            label = (
+                "EXTRACTED TEXT (OCR)"
+                if is_ocr
+                else "VISUAL DESCRIPTION (CAPTIONING)"
+            )
+
+            sections.append(f"{label}:\n{text}")
+
+            if detected_language is None:
+                detected_language = language
+
+            logger.info(
+                "Image source: %s | job=%s | characters=%d",
+                label,
+                source["id"],
+                len(text)
+            )
+
+        # Place extracted OCR text last so that explicit
+        # written evidence is not diluted by visual descriptions.
+        return "\n\n".join(reversed(sections)), detected_language
+
     def summarize_job(self, message: Dict[str, Any]) -> Dict[str, Any]:
         source_job_id = message["source_processing_job_id"]
         source_job = database.get_ai_processing_job(self.pg_config, source_job_id)
         if source_job is None:
             raise RuntimeError(f"Source job {source_job_id} does not exist")
-        if source_job["fileId"] != message["file_id"]:
+        if (
+            source_job["fileId"] != message["file_id"]
+            or source_job["workspaceId"] != message["workspace_id"]
+        ):
             raise RuntimeError(f"Source job {source_job_id} belongs to file {source_job['fileId']!r}, not {message['file_id']!r}")
         if source_job["status"] != "COMPLETED":
             raise RuntimeError(f"Source job {source_job_id} has status {source_job['status']}; only COMPLETED sources are summarised")
-        if source_job["isEmpty"] is True:
+        if (
+            message["file_type"] != "image"
+            and source_job["isEmpty"] is True
+        ):
             logger.info("Source job %s completed without content; completing the summary job as empty", source_job_id)
             return {"is_empty": True, "summary": "", "detected_language": None, "parts": 0}
 
-        documents = elasticsearch_utils.fetch_source_documents(
-            self.es_client, self.source_index, message["workspace_id"], message["file_id"], source_job_id)
-        foreign = sorted({str(doc.get("task_type")) for doc in documents} - set(SOURCE_TASK_TYPES))
-        if foreign:
-            raise RuntimeError(f"Source job {source_job_id} wrote task_type {foreign}; expected one of {list(SOURCE_TASK_TYPES)}")
-        text, source_language = format_source_text(documents)
-        if not text:
-            raise RuntimeError(f"No source content found for source job {source_job_id} in index {self.source_index!r}")
+        if message["file_type"] == "image":
 
+            text, source_language = self.get_image_content(
+                message
+            )
+
+            if not text.strip():
+                return {
+                    "is_empty": True,
+                    "summary": "",
+                    "detected_language": None,
+                    "parts": 0,
+                }
+
+        else:
+
+            documents = elasticsearch_utils.fetch_source_documents(
+                self.es_client,
+                self.source_index,
+                message["workspace_id"],
+                message["file_id"],
+                source_job_id
+            )
+
+            foreign = sorted(
+                {str(doc.get("task_type")) for doc in documents}
+                - set(SOURCE_TASK_TYPES)
+            )
+
+            if foreign:
+                raise RuntimeError(
+                    f"Unsupported source task types: {foreign}"
+                )
+
+            text, source_language = format_source_text(documents)
+
+            if not text.strip():
+                raise RuntimeError(
+                    f"No source content found for source job {source_job_id}"
+                )
         detected_language = normalize_language_tag(source_language)
 
         if detected_language in (None, "und", "mul"):

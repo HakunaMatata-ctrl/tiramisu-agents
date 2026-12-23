@@ -32,18 +32,18 @@ def load_risk_prompt() -> str:
 OUTPUT_INSTRUCTIONS = """
 OUTPUT REQUIREMENTS
 
-Perform one assessment and provide equivalent Arabic and English reports.
+Perform one assessment according to the supplied methodology.
 
-Return exactly one valid JSON object containing these three keys:
+Return exactly one valid JSON object with three keys:
 
-{
-    "band": "low",
-    "text_ar": "Arabic analytical report",
-    "text_en": "English analytical report"
-}
+- band: The risk level determined by the assessment.
+- text_ar: The complete Arabic analytical report.
+- text_en: The complete English analytical report.
 
 Rules:
-- band must be low, medium, high, very_high, or null.
+- Select band from: low, medium, high, very_high.
+- Apply the risk level definitions in the assessment methodology.
+- Never return null.
 - text_ar must be a non-empty Arabic report.
 - text_en must be a non-empty English report.
 - Both reports must preserve the same findings, evidence,

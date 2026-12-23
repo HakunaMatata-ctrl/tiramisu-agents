@@ -20,18 +20,26 @@ ASSESSMENT RULES
 RISK LEVELS
 
 low:
-No significant risk indicators are identified in sufficiently informative content.
+No significant risk indicators are identified, or the available information is insufficient to establish a higher risk level. Explain any material information limitations.
 
 medium:
-Potential risks are identified that warrant monitoring or further examination.
+Potential or developing risks are identified, but significant adverse consequences have not been established. The situation warrants monitoring or further examination.
 
 high:
-Significant risks are supported by evidence and warrant urgent review.
+Significant risks are supported by the available evidence, including reported serious incidents, substantial adverse consequences, or credible serious threats. The situation warrants urgent review.
 
 very_high:
-Severe, ongoing or imminent risks are supported by strong evidence and warrant immediate review.
+Severe, ongoing or imminent risks involving extensive adverse consequences, major disruption, or immediate danger. The situation warrants immediate review.
 
-If the available information is insufficient to determine a risk level, return null and briefly explain the limitation.
+CLASSIFICATION RULES
+
+- Always assign exactly one of the four risk levels.
+- Evaluate the severity of the situation independently from the effectiveness of mitigation measures.
+- Successful mitigation does not automatically justify a lower risk level.
+- Consider the scale, severity, immediacy, consequences, and strength of supporting evidence.
+- Do not minimize significant risks solely because further information or independent verification is required.
+- Explain material uncertainties without inventing information.
+- Do not assign a higher risk level without supporting evidence.
 
 ASSESSMENT FORMAT
 

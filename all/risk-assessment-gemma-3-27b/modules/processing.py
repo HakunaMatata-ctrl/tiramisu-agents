@@ -91,7 +91,7 @@ def parse_assessment(raw: str) -> Dict[str, Any]:
 
     band = result["band"]
 
-    if band is not None and band not in RISK_LEVELS:
+    if band not in RISK_LEVELS:
         raise ValueError("Invalid risk level")
 
     for field in ("text_ar", "text_en"):
@@ -276,9 +276,10 @@ class RiskWorker:
 
             except ValueError as exc:
                 logger.warning(
-                    "Invalid assessment response on attempt %d/%d",
+                    "Invalid assessment response on attempt %d/%d: %s",
                     attempt,
-                    MAX_ASSESSMENT_ATTEMPTS
+                    MAX_ASSESSMENT_ATTEMPTS,
+                    exc
                 )
 
                 if attempt == MAX_ASSESSMENT_ATTEMPTS:
@@ -380,6 +381,86 @@ class RiskWorker:
         logger.error("PostgreSQL unavailable (%s); requeueing job %s (%d/%d)", exc, job_id, count, self.max_requeues)
         return REQUEUE
 
+    def get_image_content(
+        self,
+        message: Dict[str, Any]
+    ) -> Tuple[str, Optional[str]]:
+
+        sources = database.get_image_source_jobs(
+            self.pg_config,
+            message["workspace_id"],
+            message["file_id"]
+        )
+
+        if not sources:
+            raise RuntimeError("No image source jobs found")
+
+        sections = []
+        detected_language = None
+
+        for source in sources:
+
+            if source["status"] != "COMPLETED":
+                raise RuntimeError(
+                    f"Image source {source['id']} "
+                    "is not COMPLETED"
+                )
+
+            if source["isEmpty"] is True:
+                continue
+
+            documents = elasticsearch_utils.fetch_source_documents(
+                self.es_client,
+                self.source_index,
+                message["workspace_id"],
+                message["file_id"],
+                source["id"]
+            )
+
+            is_ocr = source["taskCode"] == "ocr"
+
+            allowed_types = (
+                ("ocr",)
+                if is_ocr
+                else ("captioning", "image_captioning")
+            )
+
+            if any(
+                doc.get("task_type") not in allowed_types
+                for doc in documents
+            ):
+                raise RuntimeError(
+                    "Unexpected image source task type"
+                )
+
+            text, language = format_source_text(documents)
+
+            if not text.strip():
+                raise RuntimeError(
+                    f"No content found for source {source['id']}"
+                )
+
+            label = (
+                "EXTRACTED TEXT (OCR)"
+                if is_ocr
+                else "VISUAL DESCRIPTION (CAPTIONING)"
+            )
+
+            sections.append(f"{label}:\n{text}")
+
+            if detected_language is None:
+                detected_language = language
+
+            logger.info(
+                "Image source: %s | job=%s | characters=%d",
+                label,
+                source["id"],
+                len(text)
+            )
+
+        # Place extracted OCR text last so that explicit
+        # written evidence is not diluted by visual descriptions.
+        return "\n\n".join(reversed(sections)), detected_language
     # ------------------------------------------------------------------ pipeline
     def assess_job(
         self,
@@ -414,7 +495,10 @@ class RiskWorker:
                 "is not COMPLETED"
             )
 
-        if source_job["isEmpty"] is True:
+        if (
+            message["file_type"] != "image"
+            and source_job["isEmpty"] is True
+        ):
             logger.info(
                 "Source job %s contains no content",
                 source_job_id
@@ -427,30 +511,46 @@ class RiskWorker:
                 "parts": 0,
             }
 
-        documents = elasticsearch_utils.fetch_source_documents(
-            self.es_client,
-            self.source_index,
-            message["workspace_id"],
-            message["file_id"],
-            source_job_id
-        )
+        if message["file_type"] == "image":
 
-        foreign = sorted(
-            {str(doc.get("task_type")) for doc in documents}
-            - set(SOURCE_TASK_TYPES)
-        )
-
-        if foreign:
-            raise RuntimeError(
-                f"Unsupported source task types: {foreign}"
+            text, source_language = self.get_image_content(
+                message
             )
 
-        text, source_language = format_source_text(documents)
+            if not text.strip():
+                return {
+                    "is_empty": True,
+                    "detected_language": None,
+                    "band": None,
+                    "parts": 0,
+                }
 
-        if not text.strip():
-            raise RuntimeError(
-                f"No source content found for job {source_job_id}"
+        else:
+
+            documents = elasticsearch_utils.fetch_source_documents(
+                self.es_client,
+                self.source_index,
+                message["workspace_id"],
+                message["file_id"],
+                source_job_id
             )
+
+            foreign = sorted(
+                {str(doc.get("task_type")) for doc in documents}
+                - set(SOURCE_TASK_TYPES)
+            )
+
+            if foreign:
+                raise RuntimeError(
+                    f"Unsupported source task types: {foreign}"
+                )
+
+            text, source_language = format_source_text(documents)
+
+            if not text.strip():
+                raise RuntimeError(
+                    f"No source content found for job {source_job_id}"
+                )
 
         detected_language = (
             normalize_language_tag(source_language)

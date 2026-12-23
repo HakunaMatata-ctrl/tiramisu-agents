@@ -190,3 +190,70 @@ def update_ai_processing_job_status(
     else:
         logger.warning("No AiProcessingJob row with id=%s", job_id)
     return updated
+
+def get_image_source_jobs(
+    pg_config: Dict[str, Any],
+    workspace_id: str,
+    file_id: str,
+) -> List[Dict[str, Any]]:
+    """Return the latest OCR and captioning jobs for an image."""
+    connection = get_pg_connection(pg_config)
+
+    try:
+        with connection.cursor(
+            cursor_factory=psycopg2.extras.RealDictCursor
+        ) as cursor:
+            cursor.execute(
+                '''
+                SELECT
+                    j.id,
+                    j.status,
+                    j."isEmpty",
+                    j."createdAt",
+                    t.code AS "taskCode"
+                FROM "AiProcessingJob" j
+                JOIN "FileUpload" f
+                    ON f.id = j."fileId"
+                JOIN "TaskType" t
+                    ON t.id = j."taskTypeId"
+                WHERE j."fileId" = %s
+                  AND f."workspaceId" = %s
+                  AND f."isDeleted" = false
+                  AND j."parentJobId" IS NULL
+                  AND t.code IN (
+                      'ocr',
+                      'captioning',
+                      'image_captioning'
+                  )
+                ORDER BY j."createdAt" DESC, j.id DESC
+                ''',
+                (file_id, workspace_id),
+            )
+
+            rows = cursor.fetchall()
+
+    except psycopg2.Error as exc:
+        raise _classify(
+            exc, "Cannot retrieve image source jobs"
+        ) from exc
+
+    finally:
+        connection.close()
+
+    sources = {}
+
+    for row in rows:
+        family = (
+            "ocr"
+            if row["taskCode"] == "ocr"
+            else "captioning"
+        )
+
+        if family not in sources:
+            sources[family] = dict(row)
+
+    return [
+        sources[family]
+        for family in ("ocr", "captioning")
+        if family in sources
+    ]
